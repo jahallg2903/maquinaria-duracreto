@@ -34,7 +34,7 @@ const ROLES = { maestro: 'Administrador general', admin: 'Jefe de planta', geren
 const PLAZO = { menor_semana: 'Menos de una semana', mayor_semana: 'Más de una semana' };
 
 const PERM = {
-  importar: ['maestro', 'admin'], editarEquipo: ['maestro', 'admin', 'mantenimiento'], reportar: ['maestro', 'admin', 'mantenimiento'],
+  importar: ['maestro', 'mantenimiento'], baja: ['maestro', 'admin'], editarEquipo: ['maestro', 'admin', 'mantenimiento'], reportar: ['maestro', 'admin', 'mantenimiento'],
   gestionar: ['maestro', 'admin', 'mantenimiento'], comentar: ['maestro', 'admin', 'mantenimiento'], mantener: ['maestro', 'admin', 'mantenimiento'],
   costos: ['maestro', 'admin', 'gerencia', 'mantenimiento'], usuarios: ['maestro'], reportes: ['maestro', 'admin', 'gerencia', 'mantenimiento'],
   observaciones: ['maestro', 'admin', 'mantenimiento'], exportar: ['maestro', 'admin', 'mantenimiento']
@@ -405,7 +405,7 @@ function vPanel() {
   if (!S.D.equipos.length) {
     return { titulo: 'Panel ejecutivo', html: `
       <div class="ph"><div><p class="eyebrow-p">${fechaLarga()}</p><h1>${esc(saludo())}</h1></div></div>
-      <div class="card empty"><b>Todavía no hay equipos cargados</b>${can('importar') ? 'Cargue el inventario desde la hoja de maquinaria.<div style="margin-top:14px"><a class="btn primary" href="#/importar">Cargar inventario</a></div>' : 'El jefe de planta debe cargar el inventario.'}</div>` };
+      <div class="card empty"><b>Todavía no hay equipos cargados</b>${can('importar') ? 'Cargue el inventario desde la hoja de maquinaria.<div style="margin-top:14px"><a class="btn primary" href="#/importar">Cargar inventario</a></div>' : 'El taller (Mantenimiento) debe cargar el inventario.'}</div>` };
   }
   const eqs = S.D.equipos.filter(e => e.activo !== false && filtraNeg(e, f.negocio));
   const c = { habilitado: 0, inhabilitado: 0, taller: 0, sin_info: 0 };
@@ -782,7 +782,7 @@ function vEquipo(id) {
       ${can('reportar') ? `<a class="btn${can('editarEquipo') ? '' : ' primary'}" href="#/falla?equipo=${e.id}">Reportar falla</a>` : ''}
       ${can('mantener') ? '<button class="btn" id="eqMant">Programar mantenimiento</button>' : ''}
       ${can('editarEquipo') ? '<button class="btn" id="eqEdit">Editar</button>' : ''}
-      ${can('importar') ? '<button class="btn" id="eqBaja" style="color:var(--bad)">Dar de baja</button>' : ''}
+      ${can('baja') ? '<button class="btn" id="eqBaja" style="color:var(--bad)">Dar de baja</button>' : ''}
     </div></div></div>
   <div class="row top">
     <div class="grow" style="display:flex;flex-direction:column;gap:16px">
@@ -1455,7 +1455,7 @@ function vUsuarios() {
   </tbody></table></div></section>
   <section class="card"><div class="card-h"><div><h2>Permisos por rol</h2></div></div>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Acción</th>${Object.values(ROLES).map(r => `<th>${r}</th>`).join('')}</tr></thead><tbody>
-    ${[['Ver panel e inventario', 'all'], ['Ver costos y reportes', 'costos'], ['Reportar fallas', 'reportar'], ['Comentar incidencias', 'comentar'], ['Actualizar reparaciones y cerrar incidencias', 'gestionar'], ['Registrar mantenimientos', 'mantener'], ['Crear y editar equipos', 'editarEquipo'], ['Editar observaciones', 'observaciones'], ['Cargar inventario', 'importar'], ['Gestionar usuarios', 'usuarios']]
+    ${[['Ver panel e inventario', 'all'], ['Ver costos y reportes', 'costos'], ['Reportar fallas', 'reportar'], ['Comentar incidencias', 'comentar'], ['Actualizar reparaciones y cerrar incidencias', 'gestionar'], ['Registrar mantenimientos', 'mantener'], ['Crear y editar equipos', 'editarEquipo'], ['Editar observaciones', 'observaciones'], ['Cargar inventario', 'importar'], ['Dar de baja equipos', 'baja'], ['Gestionar usuarios', 'usuarios']]
       .map(([t, k]) => `<tr><td>${t}</td>${Object.keys(ROLES).map(r => `<td>${k === 'all' || PERM[k].includes(r) ? '✓' : '—'}</td>`).join('')}</tr>`).join('')}
     </tbody></table></div><p class="cap" style="padding:12px 20px">Los permisos se aplican en el servidor, no solo en la pantalla.</p></section>
   <section class="card"><div class="card-h"><h2>Plantas y ubicaciones</h2><span class="cap">Asigne el negocio principal de cada ubicación</span></div>

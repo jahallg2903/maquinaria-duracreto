@@ -300,7 +300,7 @@ class DemoDB {
   }
 
   async importar(equipos, archivo, detalle) {
-    this.exigir(['maestro', 'admin']);
+    this.exigir(['maestro', 'mantenimiento']);
     let nuevos = 0, actualizados = 0;
     const ahora = new Date().toISOString();
     for (const e of equipos) {
