@@ -65,6 +65,7 @@ class SheetsDB {
   async cargarTodo() { const j = await this.api('cargar'); delete j.ok; return j; }
   async guardarEquipo(eq) { return (await this.api('guardarEquipo', { equipo: eq })).equipo; }
   async actualizarObservaciones(id, texto) { await this.api('observaciones', { id, texto }); }
+  async darDeBaja(id) { await this.api('darDeBaja', { id }); }
   async crearIncidencia(inc, files = []) {
     const adjuntos = [];
     for (const f of files) adjuntos.push(await aBase64(f));
@@ -208,6 +209,11 @@ class DemoDB {
     const nuevo = { ...eq, id: crypto.randomUUID(), origen: 'manual', activo: true, created_at: ahora, updated_at: ahora, created_by: this.s.sesion, updated_by: this.s.sesion };
     if (['inhabilitado', 'taller'].includes(nuevo.estado)) nuevo.fecha_inhabilitado = nuevo.fecha_inhabilitado || hoyISO();
     this.s.equipos.push(nuevo); this.logEstado(nuevo, null, 'app'); this.guardar(); return nuevo;
+  }
+  async darDeBaja(id) {
+    if (!this.yo || !['maestro', 'admin'].includes(this.yo.rol)) throw new Error('No tiene permiso para esta acción.');
+    const e = this.s.equipos.find(x => x.id === id); if (!e) throw new Error('No se encontró el equipo.');
+    e.activo = false; e.updated_at = new Date().toISOString(); this.guardar();
   }
   async actualizarObservaciones(id, texto) {
     const e = this.s.equipos.find(x => x.id === id);

@@ -782,6 +782,7 @@ function vEquipo(id) {
       ${can('reportar') ? `<a class="btn${can('editarEquipo') ? '' : ' primary'}" href="#/falla?equipo=${e.id}">Reportar falla</a>` : ''}
       ${can('mantener') ? '<button class="btn" id="eqMant">Programar mantenimiento</button>' : ''}
       ${can('editarEquipo') ? '<button class="btn" id="eqEdit">Editar</button>' : ''}
+      ${can('importar') ? '<button class="btn" id="eqBaja" style="color:var(--bad)">Dar de baja</button>' : ''}
     </div></div></div>
   <div class="row top">
     <div class="grow" style="display:flex;flex-direction:column;gap:16px">
@@ -823,6 +824,12 @@ function vEquipo(id) {
     bind: m => {
       const eb = $('#eqEdit', m); if (eb) eb.onclick = () => formEquipo(e);
       const mb = $('#eqMant', m); if (mb) mb.onclick = () => formMantenimiento({ equipo_id: e.id, tipo: 'preventivo', estado: 'programado' });
+      const bb = $('#eqBaja', m); if (bb) bb.onclick = () => modal(`
+        <h2>¿Dar de baja este equipo?</h2>
+        <p style="margin:10px 0 6px"><b>${esc(eqNom(e))}</b> · ${esc(eqCod(e))}</p>
+        <p class="cap">Sale del panel, del inventario y de las gráficas, y su fila se borra del Excel. El historial de fallas y reparaciones se guarda. Para recuperarlo, vuelva a poner la fila en el Excel.</p>
+        <div style="display:flex;gap:8px;margin-top:18px;justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn primary" id="bajaOk" style="background:var(--bad);border-color:var(--bad)">Dar de baja</button></div>`,
+        (bg, cerrar) => { $('#bajaOk', bg).onclick = ev => accion(ev.currentTarget, async () => { await S.db.darDeBaja(e.id); cerrar(); await recargar(); location.hash = '#/inventario'; toast('Equipo dado de baja'); }); });
       const of = $('#obsF', m); if (of) of.onsubmit = async ev => { ev.preventDefault(); await accion(ev.submitter, async () => { await S.db.actualizarObservaciones(e.id, $('#obsT', m).value.trim()); await recargar(); toast('Observaciones guardadas'); }); };
     }
   };
