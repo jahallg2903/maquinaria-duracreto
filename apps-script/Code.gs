@@ -122,6 +122,7 @@ function accion(a, yo, req) {
     case 'crearUsuario': return crearUsuario(yo, req.usuario || {});
     case 'resetPassword': return resetPassword(yo, String(req.id || ''), String(req.password || ''));
     case 'sincronizar': exigir(yo, 'importar'); return cargarInventarioDeLaHoja();
+    case 'darDeBaja': return darDeBaja(yo, String(req.id || ''));
   }
   throw new Error('Acción no reconocida: ' + a);
 }
@@ -608,6 +609,18 @@ function guardarMantenimiento(yo, d) {
   return limpio(n);
 }
 
+// Dar de baja un equipo (solo administradores): desaparece del panel y su fila se quita del Excel; el historial se conserva
+function darDeBaja(yo, id) {
+  exigir(yo, 'importar');
+  var eq = buscar('equipos', 'id', id);
+  if (!eq) throw new Error('No se encontró el equipo.');
+  if (eq.activo === false) return { ok: true };
+  eq.activo = false; eq.updated_at = ahora(); eq.updated_by = yo.id;
+  guardar('equipos', eq);
+  auditar(yo, 'dar_de_baja', 'equipos', eq.id, { clave: eq.clave, descripcion: eq.descripcion });
+  return { ok: true };
+}
+
 // ------------------------------------------------------------------ importación
 function leerInventario() {
   return libro().getSheets().filter(function (sh) { return sh.getName().indexOf(PREFIJO) !== 0; }).map(function (sh) {
@@ -629,7 +642,8 @@ function importar(yo, equipos, archivo, detalle, modo) {
   var nuevasPlantas = [];
   var eqT = tabla('equipos');
   var porClave = {}; eqT.rows.forEach(function (e) { porClave[e.clave] = e; });
-  var nuevos = [], actualizados = [], estadosNuevos = [];
+  var nuevos = [], actualizados = [], estadosNuevos = [], vistos = {};
+  var enExcel = {}; equipos.forEach(function (e) { if (e.clave && e.descripcion) enExcel[e.clave] = 1; });
   equipos.forEach(function (e) {
     if (!e.clave || !e.descripcion) return;
     var pid = null;
@@ -640,6 +654,14 @@ function importar(yo, equipos, archivo, detalle, modo) {
     }
     var estado = ESTADOS_EQ.indexOf(e.estado) >= 0 ? e.estado : 'sin_info';
     var cur = porClave[e.clave] || equipoPorCodigos(e.codigo, e.codigo_sap, e.serie);
+    // Si en el Excel le cambiaron el código a una fila, se reconoce por su hoja, fila y descripción (no se duplica)
+    if (!cur && sync && e.hoja_origen && e.fila_origen) {
+      cur = eqT.rows.filter(function (x) {
+        return !enExcel[x.clave] && x.hoja_origen === e.hoja_origen && Number(x.fila_origen) === Number(e.fila_origen) &&
+          Importador.norm(x.descripcion) === Importador.norm(e.descripcion);
+      })[0] || null;
+      if (cur) { delete porClave[cur.clave]; cur.clave = e.clave; porClave[cur.clave] = cur; }
+    }
     // En el Excel "rojo" no distingue taller de inhabilitado: si la app ya lo tiene parado, se respeta cuál de los dos es
     if (cur && (estado === 'inhabilitado' || estado === 'taller') && (cur.estado === 'inhabilitado' || cur.estado === 'taller')) estado = cur.estado;
     var campos = {
@@ -650,6 +672,7 @@ function importar(yo, equipos, archivo, detalle, modo) {
     };
     if (cur && nuevos.indexOf(cur) >= 0) cur = null;
     if (cur && actualizados.indexOf(cur) >= 0) return;
+    if (cur) vistos[cur.id] = 1;
     if (cur) {
       var firma = sync ? firmaEquipo(cur) : null;
       if (e.serie && !cur.serie) cur.serie = e.serie;
@@ -670,6 +693,7 @@ function importar(yo, equipos, archivo, detalle, modo) {
         marca: null, modelo: null, anio: null, observaciones: null, origen: 'excel', activo: true, created_at: t, updated_at: t, updated_by: yo.id, serie: e.serie || null };
       for (var c in campos) n[c] = campos[c];
       porClave[n.clave] = n;
+      vistos[n.id] = 1;
       nuevos.push(n);
       estadosNuevos.push({ equipo_id: n.id, estado_anterior: null, estado_nuevo: estado, fecha: t, usuario_id: yo.id, origen: 'excel' });
     }
@@ -681,6 +705,16 @@ function importar(yo, equipos, archivo, detalle, modo) {
     var k = Object.keys(negs);
     p.negocio_id = k.length === 1 && k[0] !== '-' ? k[0] : null;
   });
+  // Equipos que estaban en el Excel y ya no están (borraron la fila): se dan de baja en la app
+  var bajas = [];
+  if (sync && detalle && detalle.hojasLeidas) {
+    bajas = eqT.rows.filter(function (x) {
+      return x.activo !== false && !vistos[x.id] && x.hoja_origen && detalle.hojasLeidas[String(x.hoja_origen).trim()];
+    });
+    // Protección: si de golpe faltan muchos (hoja ordenada mal, encabezado borrado…), no se da de baja ninguno
+    if (bajas.length > 15) { console.warn('Se omitió dar de baja ' + bajas.length + ' equipos: parecen demasiados para un borrado normal.'); bajas = []; }
+    bajas.forEach(function (x) { x.activo = false; x.updated_at = t; x.updated_by = yo.id; if (actualizados.indexOf(x) < 0) actualizados.push(x); });
+  }
   insertarVarios('plantas', nuevasPlantas);
   guardarVarios('equipos', actualizados);
   insertarVarios('equipos', nuevos);
@@ -688,8 +722,8 @@ function importar(yo, equipos, archivo, detalle, modo) {
   estadosNuevos.forEach(function (s, i) { s.id = base + i; });
   insertarVarios('estados', estadosNuevos);
   if (sync) {
-    if (nuevos.length || actualizados.length) auditar(yo, 'sincronizar_excel', 'equipos', archivo, { nuevos: nuevos.map(function (e) { return e.clave; }), actualizados: actualizados.map(function (e) { return e.clave; }) });
-    return { nuevos: nuevos.length, actualizados: actualizados.length };
+    if (nuevos.length || actualizados.length) auditar(yo, 'sincronizar_excel', 'equipos', archivo, { nuevos: nuevos.map(function (e) { return e.clave; }), actualizados: actualizados.map(function (e) { return e.clave; }), bajas: bajas.map(function (e) { return e.clave; }) });
+    return { nuevos: nuevos.length, actualizados: actualizados.length - bajas.length, bajas: bajas.length };
   }
   var imp = { archivo: archivo.slice(0, 200), fecha: t, usuario_id: yo.id, nuevos: nuevos.length, actualizados: actualizados.length, rechazados: Number(detalle.rechazados) || 0, detalle: detalle };
   insertar('importaciones', imp);
@@ -791,12 +825,33 @@ function sincronizarDesdeExcel() {
     CACHE_T = {};
     var admin = buscar('usuarios', 'rol', 'maestro') || buscar('usuarios', 'rol', 'admin');
     var res = Importador.analizarLibro(leerInventario(), { hoy: hoy() });
+    var hojasLeidas = {}; (res.hojas || []).forEach(function (h) { if (h.leida !== false) hojasLeidas[String(h.nombre).trim()] = 1; });
     DESDE_EXCEL = true;
-    return importar(admin, res.equipos, 'Edición directa en el Excel', {}, 'sync');
+    return importar(admin, res.equipos, 'Edición directa en el Excel', { hojasLeidas: hojasLeidas }, 'sync');
   } finally {
     DESDE_EXCEL = false;
     if (lock) { try { lock.releaseLock(); } catch (x) { /* nada */ } }
   }
+}
+
+// Revisión (correr a mano desde el editor): qué equipos se darían de baja si se sincroniza ahora, sin cambiar nada
+function revisarBajasPendientes() {
+  CACHE_T = {};
+  var res = Importador.analizarLibro(leerInventario(), { hoy: hoy() });
+  var leidas = {}; (res.hojas || []).forEach(function (h) { if (h.leida !== false) leidas[String(h.nombre).trim()] = 1; });
+  var claves = {}; res.equipos.forEach(function (e) { claves[e.clave] = 1; });
+  var faltan = tabla('equipos').rows.filter(function (x) {
+    return x.activo !== false && x.hoja_origen && leidas[String(x.hoja_origen).trim()] && !claves[x.clave] && !equipoEnLista(x, res.equipos);
+  }).map(function (x) { return x.clave + ' · ' + x.descripcion + ' (' + x.hoja_origen + ' fila ' + x.fila_origen + ')'; });
+  console.log('Equipos que se darían de baja: ' + faltan.length + (faltan.length ? '\n' + faltan.join('\n') : ''));
+  return faltan;
+}
+function equipoEnLista(x, lista) {
+  var C = function (v) { return v ? String(v).toUpperCase().replace(/\s+/g, '') : null; };
+  return lista.some(function (e) {
+    return (e.codigo && (C(e.codigo) === C(x.clave) || C(e.codigo) === C(x.codigo) || C(e.codigo) === C(x.codigo_sap))) ||
+      (e.codigo_sap && (C(e.codigo_sap) === C(x.clave) || C(e.codigo_sap) === C(x.codigo) || C(e.codigo_sap) === C(x.codigo_sap)));
+  });
 }
 
 function hojasDelExcel() {
@@ -935,6 +990,10 @@ function escribirEnExcel(lista) {
       x = est.analisis.equipos.filter(function (e) {
         return (cod && (C(e.codigo) === cod || C(e.codigo_sap) === cod)) || (sap && !cod && C(e.codigo_sap) === sap && !e.codigo);
       })[0];
+    }
+    if (eq.activo === false) {   // dado de baja en la app: se quita su fila del Excel
+      if (x && est.info[x.hoja_origen]) { est.info[x.hoja_origen].sh.deleteRow(x.fila_origen); est = hojasDelExcel(); }
+      return;
     }
     if (x && est.info[x.hoja_origen]) { escribirFila(est.info[x.hoja_origen], x.fila_origen, eq); return; }
     if (!eq.descripcion) return;
