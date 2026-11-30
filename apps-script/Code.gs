@@ -1170,7 +1170,7 @@ function negocioDe(desc, ubic) {
   if (/FESIT|BLOQUES/.test(u)) return 'bloques';
   if (/PRETENSAD|PREFABRICAD/.test(u)) return 'prefabricados';
   if (/TRITURA|SAN JORGE|BIJAGUAL|METSO/.test(u)) return 'trituracion';
-  if (/CONCRETO|CEIBA|PUERTO CORTES|CHOLOMA/.test(u)) return 'concreto';
+  if (/CONCRETO|CEIBA|PUERTO CORTES|CHOLOMA|JUTOSA/.test(u)) return 'concreto';
   return null;
 }
 
@@ -1183,7 +1183,7 @@ function plantaDe(ubic) {
   if (/PUERTO CORTES|\bPCO?\b/.test(u)) return 'Puerto Cortés';
   if (/CEIBA/.test(u)) return 'La Ceiba';
   if (/\bTGA\b/.test(u)) return 'Tegucigalpa';
-  if (/CHOLOMA/.test(u)) return 'Choloma';
+  if (/CHOLOMA|JUTOSA/.test(u)) return 'Choloma';
   if (/SAN JORGE/.test(u)) return 'San Jorge';
   if (/BIJAGUAL/.test(u)) return 'Bijagual';
   if (/SANTA ELENA/.test(u)) return 'Santa Elena';
