@@ -26,7 +26,7 @@ var NEGOCIOS = [
 // Roles: maestro = Administrador general (todo, único que maneja usuarios), admin = Jefe de planta, gerencia = consulta ejecutiva, mantenimiento = operación de reparaciones
 var ROLES = ['maestro', 'admin', 'gerencia', 'mantenimiento'];
 var PERM = {
-  importar: ['maestro', 'admin'], editarEquipo: ['maestro', 'admin', 'mantenimiento'], reportar: ['maestro', 'admin', 'mantenimiento'],
+  importar: ['maestro', 'mantenimiento'], baja: ['maestro', 'admin'], editarEquipo: ['maestro', 'admin', 'mantenimiento'], reportar: ['maestro', 'admin', 'mantenimiento'],
   gestionar: ['maestro', 'admin', 'mantenimiento'], comentar: ['maestro', 'admin', 'mantenimiento'], mantener: ['maestro', 'admin', 'mantenimiento'],
   costos: ['maestro', 'admin', 'gerencia', 'mantenimiento'], usuarios: ['maestro'], observaciones: ['maestro', 'admin', 'mantenimiento']
 };
@@ -319,7 +319,7 @@ function cargar(yo) {
     }).sort(function (a, b) { return b.id - a.id; }),
     mantenimientos: tabla('mantenimientos').rows.filter(function (m) { return ids[m.equipo_id]; }).map(sinCostos),
     estados: tabla('estados').rows.filter(function (s) { return ids[s.equipo_id] && s.fecha >= desdeEst; }).map(limpio),
-    importaciones: (yo.rol === 'maestro' || yo.rol === 'admin' || yo.rol === 'gerencia') ? tabla('importaciones').rows.map(limpio).reverse().slice(0, 20) : []
+    importaciones: (yo.rol === 'maestro' || yo.rol === 'admin' || yo.rol === 'gerencia' || yo.rol === 'mantenimiento') ? tabla('importaciones').rows.map(limpio).reverse().slice(0, 20) : []
   };
 }
 
@@ -611,7 +611,7 @@ function guardarMantenimiento(yo, d) {
 
 // Dar de baja un equipo (solo administradores): desaparece del panel y su fila se quita del Excel; el historial se conserva
 function darDeBaja(yo, id) {
-  exigir(yo, 'importar');
+  exigir(yo, 'baja');
   var eq = buscar('equipos', 'id', id);
   if (!eq) throw new Error('No se encontró el equipo.');
   if (eq.activo === false) return { ok: true };
@@ -823,7 +823,7 @@ function sincronizarDesdeExcel() {
   try { lock = LockService.getScriptLock(); if (!lock.tryLock(25000)) lock = null; } catch (x) { lock = null; }
   try {
     CACHE_T = {};
-    var admin = buscar('usuarios', 'rol', 'maestro') || buscar('usuarios', 'rol', 'admin');
+    var admin = buscar('usuarios', 'rol', 'maestro') || buscar('usuarios', 'rol', 'mantenimiento');
     var res = Importador.analizarLibro(leerInventario(), { hoy: hoy() });
     var hojasLeidas = {}; (res.hojas || []).forEach(function (h) { if (h.leida !== false) hojasLeidas[String(h.nombre).trim()] = 1; });
     DESDE_EXCEL = true;
