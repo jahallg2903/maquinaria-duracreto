@@ -95,6 +95,15 @@ function manejar(req) {
   if (a === 'logout') { PropertiesService.getScriptProperties().deleteProperty('ses_' + req.token); return {}; }
   if (a === 'cambiarPassword') return cambiarPassword(yo, String(req.actual || ''), String(req.nueva || ''));
   if (yo.debe_cambiar) throw new Error('Debe cambiar su contraseña antes de continuar.');
+  PEND_EXCEL = [];
+  try {
+    var r = accion(a, yo, req);
+    if (PEND_EXCEL.length) { try { escribirEnExcel(PEND_EXCEL); } catch (err) { console.error('No se pudo escribir en el Excel: ' + (err && err.stack ? err.stack : err)); } }
+    return r;
+  } finally { PEND_EXCEL = null; }
+}
+
+function accion(a, yo, req) {
   switch (a) {
     case 'cargar': return cargar(yo);
     case 'guardarEquipo': return { equipo: guardarEquipo(yo, req.equipo || {}) };
@@ -167,6 +176,7 @@ function insertar(nombre, o) {
   t.sh.appendRow(filaDe(t, o));
   o._fila = t.sh.getLastRow();
   t.rows.push(o);
+  if (nombre === 'equipos') marcarParaExcel(o);
   return o;
 }
 function insertarVarios(nombre, lista) {
@@ -178,10 +188,12 @@ function insertarVarios(nombre, lista) {
     o._fila = inicio + k; t.rows.push(o);
   });
   t.sh.getRange(inicio, 1, lista.length, t.cols.length).setValues(lista.map(function (o) { return filaDe(t, o); }));
+  if (nombre === 'equipos') lista.forEach(marcarParaExcel);
 }
 function guardar(nombre, o) {
   var t = tabla(nombre);
   t.sh.getRange(o._fila, 1, 1, t.cols.length).setValues([filaDe(t, o)]);
+  if (nombre === 'equipos') marcarParaExcel(o);
 }
 function guardarVarios(nombre, lista) {
   if (!lista.length) return;
@@ -194,6 +206,7 @@ function guardarVarios(nombre, lista) {
     if (orden[i]._fila === bloque[bloque.length - 1]._fila + 1) bloque.push(orden[i]); else { vaciar(); bloque = [orden[i]]; }
   }
   vaciar();
+  if (nombre === 'equipos') lista.forEach(marcarParaExcel);
 }
 function siguienteId(nombre) {
   var max = 0;
@@ -606,9 +619,10 @@ function leerInventario() {
   });
 }
 
-function importar(yo, equipos, archivo, detalle) {
+function importar(yo, equipos, archivo, detalle, modo) {
   exigir(yo, 'importar');
-  if (!equipos.length) throw new Error('No hay equipos para importar.');
+  var sync = modo === 'sync';
+  if (!equipos.length) { if (sync) return { nuevos: 0, actualizados: 0 }; throw new Error('No hay equipos para importar.'); }
   var t = ahora();
   var plantasT = tabla('plantas');
   var porNombre = {}; plantasT.rows.forEach(function (p) { porNombre[p.nombre] = p; });
@@ -625,16 +639,19 @@ function importar(yo, equipos, archivo, detalle) {
       pid = p.id;
     }
     var estado = ESTADOS_EQ.indexOf(e.estado) >= 0 ? e.estado : 'sin_info';
+    var cur = porClave[e.clave] || equipoPorCodigos(e.codigo, e.codigo_sap, e.serie);
+    // En el Excel "rojo" no distingue taller de inhabilitado: si la app ya lo tiene parado, se respeta cuál de los dos es
+    if (cur && (estado === 'inhabilitado' || estado === 'taller') && (cur.estado === 'inhabilitado' || cur.estado === 'taller')) estado = cur.estado;
     var campos = {
       codigo: e.codigo || null, codigo_sap: e.codigo_sap || null, descripcion: String(e.descripcion).slice(0, 300), tipo: e.tipo || null,
       ubicacion_excel: e.ubicacion_excel || null, condicion_pct: e.condicion_pct, consumo_combustible: e.consumo_combustible || null,
       plazo_reparacion: e.plazo_reparacion || null, causa_inactividad: e.causa_inactividad || null, inversion_reparacion: e.inversion_reparacion,
       hoja_origen: e.hoja_origen || null, fila_origen: e.fila_origen || null
     };
-    var cur = porClave[e.clave] || equipoPorCodigos(e.codigo, e.codigo_sap, e.serie);
     if (cur && nuevos.indexOf(cur) >= 0) cur = null;
     if (cur && actualizados.indexOf(cur) >= 0) return;
     if (cur) {
+      var firma = sync ? firmaEquipo(cur) : null;
       if (e.serie && !cur.serie) cur.serie = e.serie;
       for (var k in campos) cur[k] = campos[k];
       cur.negocio_id = cur.negocio_id || e.negocio || null;
@@ -643,8 +660,10 @@ function importar(yo, equipos, archivo, detalle) {
       if (cur.estado !== estado) {
         var ant = cur.estado; cur.estado = estado;
         if (estado === 'habilitado') cur.fecha_inhabilitado = null;
+        else if ((estado === 'inhabilitado' || estado === 'taller') && ant !== 'inhabilitado' && ant !== 'taller' && !cur.fecha_inhabilitado && sync) cur.fecha_inhabilitado = hoy();
         estadosNuevos.push({ equipo_id: cur.id, estado_anterior: ant, estado_nuevo: estado, fecha: t, usuario_id: yo.id, origen: 'excel' });
       }
+      if (sync && firmaEquipo(cur) === firma) return;   // sin cambios: no se reescribe
       actualizados.push(cur);
     } else {
       var n = { id: Utilities.getUuid(), clave: e.clave, negocio_id: e.negocio || null, planta_id: pid, estado: estado, fecha_inhabilitado: e.fecha_inhabilitado || null,
@@ -668,6 +687,10 @@ function importar(yo, equipos, archivo, detalle) {
   var base = siguienteId('estados');
   estadosNuevos.forEach(function (s, i) { s.id = base + i; });
   insertarVarios('estados', estadosNuevos);
+  if (sync) {
+    if (nuevos.length || actualizados.length) auditar(yo, 'sincronizar_excel', 'equipos', archivo, { nuevos: nuevos.map(function (e) { return e.clave; }), actualizados: actualizados.map(function (e) { return e.clave; }) });
+    return { nuevos: nuevos.length, actualizados: actualizados.length };
+  }
   var imp = { archivo: archivo.slice(0, 200), fecha: t, usuario_id: yo.id, nuevos: nuevos.length, actualizados: actualizados.length, rechazados: Number(detalle.rechazados) || 0, detalle: detalle };
   insertar('importaciones', imp);
   auditar(yo, 'importar', 'equipos', archivo, { nuevos: nuevos.length, actualizados: actualizados.length });
@@ -741,6 +764,203 @@ function resetPassword(yo, id, pw) {
   return {};
 }
 
+// ------------------------------------------------------------------ sincronización con el Excel
+// Las pestañas del Excel ("MAQUINARIA Y EQUIPO DI", "CAMIONERIA DC") y la app se mantienen iguales:
+//  · si alguien edita el Excel a mano, onEdit pasa los cambios a la app;
+//  · si algo cambia en la app, se escribe en la fila del equipo en el Excel (o se agrega una fila nueva).
+var PEND_EXCEL = null;     // equipos tocados durante una acción de la app
+var DESDE_EXCEL = false;   // true mientras se copian datos del Excel a la app (para no reescribirlos)
+function marcarParaExcel(o) { if (DESDE_EXCEL || !PEND_EXCEL) return; if (PEND_EXCEL.indexOf(o) < 0) PEND_EXCEL.push(o); }
+function firmaEquipo(e) {
+  return JSON.stringify([e.codigo, e.codigo_sap, e.descripcion, e.tipo, e.ubicacion_excel, e.condicion_pct, e.consumo_combustible, e.plazo_reparacion,
+    e.causa_inactividad, e.inversion_reparacion, e.estado, e.fecha_inhabilitado, e.planta_id, e.negocio_id, e.serie, e.hoja_origen, e.fila_origen, e.activo]);
+}
+
+// Se ejecuta solo cada vez que una persona edita la hoja de cálculo
+function onEdit(e) {
+  try {
+    if (!e || !e.range) return;
+    if (e.range.getSheet().getName().indexOf(PREFIJO) === 0) return;   // las pestañas app_ no se sincronizan
+    sincronizarDesdeExcel();
+  } catch (err) { console.error('Sincronización desde el Excel: ' + (err && err.stack ? err.stack : err)); }
+}
+function sincronizarDesdeExcel() {
+  var lock = null;
+  try { lock = LockService.getScriptLock(); if (!lock.tryLock(25000)) lock = null; } catch (x) { lock = null; }
+  try {
+    CACHE_T = {};
+    var admin = buscar('usuarios', 'rol', 'maestro') || buscar('usuarios', 'rol', 'admin');
+    var res = Importador.analizarLibro(leerInventario(), { hoy: hoy() });
+    DESDE_EXCEL = true;
+    return importar(admin, res.equipos, 'Edición directa en el Excel', {}, 'sync');
+  } finally {
+    DESDE_EXCEL = false;
+    if (lock) { try { lock.releaseLock(); } catch (x) { /* nada */ } }
+  }
+}
+
+function hojasDelExcel() {
+  var hojas = leerInventario();
+  var reales = {}; libro().getSheets().forEach(function (sh) { reales[sh.getName().trim()] = sh; });
+  var info = {};
+  hojas.forEach(function (h) {
+    if (h.hidden || h.name.indexOf(PREFIJO) === 0) return;
+    var i = Importador.filaEncabezado(h.rows);
+    if (i < 0) return;
+    var col = Importador.columnas(h.rows, i);
+    if (col.desc === undefined || (col.verde === undefined && col.rojo === undefined)) return;
+    info[h.name.trim()] = { sh: reales[h.name.trim()], rows: h.rows, h: i, col: col };
+  });
+  return { hojas: hojas, info: info, analisis: Importador.analizarLibro(hojas, { hoy: hoy() }) };
+}
+
+function costoParaExcel(eq) {
+  if (eq.inversion_reparacion !== null && eq.inversion_reparacion !== undefined && eq.inversion_reparacion !== '') return Number(eq.inversion_reparacion);
+  if (eq.estado === 'habilitado') return null;
+  var suma = 0, hay = false;
+  tabla('incidencias').rows.forEach(function (i) {
+    if (i.equipo_id === eq.id && i.estado !== 'reparada' && i.estado !== 'cerrada' && i.costo_estimado !== null && i.costo_estimado !== '') { suma += Number(i.costo_estimado) || 0; hay = true; }
+  });
+  return hay ? suma : null;
+}
+
+function nombrePlanta(eq) { var p = eq.planta_id ? buscar('plantas', 'id', eq.planta_id) : null; return p ? p.nombre : null; }
+
+// Valores que la app escribe en una fila del Excel, por columna
+function valoresParaExcel(eq) {
+  var parado = eq.estado === 'inhabilitado' || eq.estado === 'taller';
+  return {
+    verde: eq.estado === 'habilitado' ? 1 : '',
+    rojo: parado ? 1 : '',
+    menor: parado && eq.plazo_reparacion === 'menor_semana' ? 1 : '',
+    mayor: parado && eq.plazo_reparacion === 'mayor_semana' ? 1 : '',
+    estatus: eq.causa_inactividad || '',
+    fecha: parado && eq.fecha_inhabilitado ? eq.fecha_inhabilitado : '',
+    inversion: costoParaExcel(eq)
+  };
+}
+
+function iguales(actual, nuevo, clave) {
+  if (clave === 'fecha') {
+    var a = Object.prototype.toString.call(actual) === '[object Date]' ? Utilities.formatDate(actual, Session.getScriptTimeZone() || 'America/Tegucigalpa', 'yyyy-MM-dd') : String(actual || '').slice(0, 10);
+    return a === String(nuevo || '');
+  }
+  if (clave === 'inversion' || clave === 'verde' || clave === 'rojo' || clave === 'menor' || clave === 'mayor') {
+    var na = actual === '' || actual === null || actual === undefined ? null : Number(String(actual).replace(/lps?\.?|l\.|,|\s/gi, ''));
+    var nn = nuevo === '' || nuevo === null || nuevo === undefined ? null : Number(nuevo);
+    if (na !== null && isNaN(na)) na = null;
+    if (clave !== 'inversion') { na = na ? 1 : null; nn = nn ? 1 : null; }
+    return na === nn || (na !== null && nn !== null && Math.abs(na - nn) < 0.005);
+  }
+  return String(actual === null || actual === undefined ? '' : actual).trim() === String(nuevo === null || nuevo === undefined ? '' : nuevo).trim();
+}
+
+function celdaExcel(v, clave) {
+  if (v === null || v === undefined || v === '') return '';
+  if (clave === 'fecha') { var p = String(v).split('-'); return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])); }
+  return v;
+}
+
+function escribirFila(inf, fila, eq) {
+  var col = inf.col, actual = inf.rows[fila - 1] || [];
+  var vals = valoresParaExcel(eq);
+  Object.keys(vals).forEach(function (k) {
+    var c = col[k];
+    if (c === undefined || c === null) return;
+    if (iguales(actual[c], vals[k], k)) return;
+    inf.sh.getRange(fila, c + 1).setValue(celdaExcel(vals[k], k));
+  });
+  if (col.condicion !== undefined && eq.condicion_pct !== null && eq.condicion_pct !== undefined && eq.condicion_pct !== '') {
+    var cur = actual[col.condicion], pct = Number(eq.condicion_pct);
+    var curPct = typeof cur === 'number' ? (cur <= 1 ? cur * 100 : cur) : null;
+    if (curPct === null || Math.abs(curPct - pct) > 0.5) inf.sh.getRange(fila, col.condicion + 1).setValue(typeof cur === 'number' && cur > 1 ? pct : pct / 100);
+  }
+  var planta = nombrePlanta(eq);
+  if (col.ubic !== undefined && planta && Importador.plantaDe(actual[col.ubic]) !== planta) inf.sh.getRange(fila, col.ubic + 1).setValue(planta.toUpperCase());
+  if (col.desc !== undefined && eq.descripcion && !iguales(actual[col.desc], eq.descripcion, 'desc') && eq.origen !== 'excel') inf.sh.getRange(fila, col.desc + 1).setValue(eq.descripcion);
+}
+
+function hojaParaNuevo(info, eq) {
+  var esVehiculo = /^VEH/i.test(eq.codigo_sap || '') || /CAMION|PICK ?UP|VOLQUETA|MIXER|VEHICULO/i.test(Importador.norm((eq.tipo || '') + ' ' + (eq.descripcion || '')));
+  var nombres = Object.keys(info);
+  var buscarHoja = function (re) { return nombres.filter(function (n) { return re.test(Importador.norm(n)); })[0]; };
+  return info[(esVehiculo ? buscarHoja(/CAMION/) : buscarHoja(/MAQUINARIA/)) || buscarHoja(/MAQUINARIA/) || nombres[0]];
+}
+
+function agregarFila(inf, eq) {
+  var rows = inf.rows, col = inf.col, ultima = inf.h, maxItem = 0;
+  for (var i = inf.h + 1; i < rows.length; i++) {
+    var textos = (rows[i] || []).map(Importador.norm).filter(Boolean);
+    if (!textos.length) continue;
+    if (textos.some(function (t) { return /^(TOTAL|RESUMEN|INDICADOR)/.test(t); })) break;
+    if (col.desc !== undefined && String(rows[i][col.desc] || '').trim()) ultima = i;
+    var m = col.item !== undefined ? /^L\.(\d+)/i.exec(String(rows[i][col.item] || '')) : null;
+    if (m) maxItem = Math.max(maxItem, Number(m[1]));
+  }
+  var fila = ultima + 2;                       // fila nueva (base 1), justo debajo del último equipo
+  inf.sh.insertRowAfter(ultima + 1);
+  // Si la fila de TOTAL suma hasta el último equipo, se extiende la suma para incluir la fila nueva
+  try {
+    for (var t = ultima + 1; t < rows.length; t++) {
+      if (!(rows[t] || []).some(function (v) { return /^TOTAL/.test(Importador.norm(v)); })) continue;
+      (rows[t] || []).forEach(function (v, c) {
+        var celda = inf.sh.getRange(t + 2, c + 1), f = celda.getFormula();
+        var m = /^=SUM\(([A-Z]+)(\d+):([A-Z]+)(\d+)\)$/i.exec(f || '');
+        if (m && Number(m[4]) === ultima + 1) celda.setFormula('=SUM(' + m[1] + m[2] + ':' + m[3] + (ultima + 2) + ')');
+      });
+      break;
+    }
+  } catch (err) { /* sin fórmula de total */ }
+  var set = function (c, v) { if (c !== undefined && c !== null && v !== null && v !== undefined && v !== '') inf.sh.getRange(fila, c + 1).setValue(v); };
+  set(col.item, 'L.' + (maxItem + 1));
+  set(col.codigo, eq.codigo || eq.clave);     // sin código: se usa la clave de la app (p. ej. NUEVO-001) para poder reconocer la fila después
+  set(col.sap, eq.codigo_sap || '');
+  set(col.desc, eq.descripcion);
+  set(col.ubic, (nombrePlanta(eq) || '').toUpperCase());
+  if (col.condicion !== undefined && eq.condicion_pct !== null && eq.condicion_pct !== undefined && eq.condicion_pct !== '') set(col.condicion, Number(eq.condicion_pct) / 100);
+  var vals = valoresParaExcel(eq);
+  Object.keys(vals).forEach(function (k) { set(col[k], celdaExcel(vals[k], k)); });
+}
+
+// Escribe en el Excel los equipos que cambiaron en la app
+function escribirEnExcel(lista) {
+  if (!lista || !lista.length) return;
+  var est = hojasDelExcel();
+  if (!Object.keys(est.info).length) return;
+  var C = function (v) { return v ? Importador.norm(v).replace(/\s+/g, '') : null; };
+  lista.forEach(function (eq) {
+    var x = est.analisis.equipos.filter(function (e) { return e.clave === eq.clave; })[0];
+    if (!x) {
+      var cod = C(eq.codigo), sap = C(eq.codigo_sap);
+      x = est.analisis.equipos.filter(function (e) {
+        return (cod && (C(e.codigo) === cod || C(e.codigo_sap) === cod)) || (sap && !cod && C(e.codigo_sap) === sap && !e.codigo);
+      })[0];
+    }
+    if (x && est.info[x.hoja_origen]) { escribirFila(est.info[x.hoja_origen], x.fila_origen, eq); return; }
+    if (!eq.descripcion) return;
+    var inf = hojaParaNuevo(est.info, eq);
+    if (!inf) return;
+    agregarFila(inf, eq);
+    est = hojasDelExcel();   // las filas se movieron: se vuelve a leer para el siguiente equipo
+  });
+}
+
+// Menú en la hoja de cálculo
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi().createMenu('App de maquinaria')
+      .addItem('Pasar el Excel a la app ahora', 'sincronizarDesdeExcel')
+      .addItem('Pasar la app al Excel ahora', 'pasarTodoAlExcel')
+      .addToUi();
+  } catch (err) { /* sin interfaz */ }
+}
+function pasarTodoAlExcel() {
+  CACHE_T = {};
+  var lista = tabla('equipos').rows.filter(function (e) { return e.activo !== false; });
+  escribirEnExcel(lista);
+  return lista.length;
+}
+
 // ------------------------------------------------------------------ instalación (ejecutar a mano una vez)
 function instalar() {
   var ss = libro();
@@ -781,7 +1001,9 @@ function cargarInventarioDeLaHoja() {
   CACHE_T = {};
   var admin = buscar('usuarios', 'rol', 'maestro') || buscar('usuarios', 'rol', 'admin');
   var res = Importador.analizarLibro(leerInventario(), { hoy: hoy() });
-  return importar(admin, res.equipos, 'Hoja de Google (carga automática)', { rechazados: res.rechazados.length, duplicados: res.duplicados.length, avisos: res.avisos.length, hojas: res.hojas });
+  DESDE_EXCEL = true;
+  try { return importar(admin, res.equipos, 'Hoja de Google (carga automática)', { rechazados: res.rechazados.length, duplicados: res.duplicados.length, avisos: res.avisos.length, hojas: res.hojas }); }
+  finally { DESDE_EXCEL = false; }
 }
 
 // Administrador general (usuario maestro): el único que crea y administra usuarios.
@@ -1084,5 +1306,5 @@ function analizarLibro(hojas, opciones = {}) {
 }
 
 
-  return { analizarLibro: analizarLibro };
+  return { analizarLibro: analizarLibro, filaEncabezado: filaEncabezado, columnas: columnas, plantaDe: plantaDe, norm: norm, codigoValido: codigoValido };
 })();
