@@ -74,7 +74,7 @@ export function negocioDe(desc, ubic) {
   if (/FESIT|BLOQUES/.test(u)) return 'bloques';
   if (/PRETENSAD|PREFABRICAD/.test(u)) return 'prefabricados';
   if (/TRITURA|SAN JORGE|BIJAGUAL|METSO/.test(u)) return 'trituracion';
-  if (/CONCRETO|CEIBA|PUERTO CORTES|CHOLOMA|JUTOSA/.test(u)) return 'concreto';
+  if (/CONCRETO|CEIBA|PUERTO CORTES|CHOLOMA|JUTOSA|SAN JUAN/.test(u)) return 'concreto';
   return null;
 }
 
@@ -83,11 +83,11 @@ export function plantaDe(ubic) {
   if (!u || /^\*+$/.test(u) || u === 'SIN UBICACION') return 'Sin ubicación';
   if (/W\s?Y\s?M/.test(u)) return 'Taller WyM';
   if (/TALLER/.test(u)) return 'Taller DC';
-  if (/FESIT/.test(u)) return 'Fesitranh';
+  if (/FESIT/.test(u)) return 'Planta de bloques';
   if (/PUERTO CORTES|\bPCO?\b/.test(u)) return 'Puerto Cortés';
   if (/CEIBA/.test(u)) return 'La Ceiba';
   if (/\bTGA\b/.test(u)) return 'Tegucigalpa';
-  if (/CHOLOMA|JUTOSA/.test(u)) return 'Choloma';
+  if (/CHOLOMA|JUTOSA|SAN JUAN/.test(u)) return 'Choloma';
   if (/SAN JORGE/.test(u)) return 'San Jorge';
   if (/BIJAGUAL/.test(u)) return 'Bijagual';
   if (/SANTA ELENA/.test(u)) return 'Santa Elena';
