@@ -211,7 +211,7 @@ class DemoDB {
     this.s.equipos.push(nuevo); this.logEstado(nuevo, null, 'app'); this.guardar(); return nuevo;
   }
   async darDeBaja(id) {
-    if (!this.yo || !['maestro', 'admin'].includes(this.yo.rol)) throw new Error('No tiene permiso para esta acción.');
+    if (!this.yo || !['maestro', 'admin', 'mantenimiento'].includes(this.yo.rol)) throw new Error('No tiene permiso para esta acción.');
     const e = this.s.equipos.find(x => x.id === id); if (!e) throw new Error('No se encontró el equipo.');
     e.activo = false; e.updated_at = new Date().toISOString(); this.guardar();
   }

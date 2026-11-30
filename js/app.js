@@ -34,7 +34,7 @@ const ROLES = { maestro: 'Administrador general', admin: 'Jefe de planta', geren
 const PLAZO = { menor_semana: 'Menos de una semana', mayor_semana: 'Más de una semana' };
 
 const PERM = {
-  importar: ['maestro', 'mantenimiento'], baja: ['maestro', 'admin'], editarEquipo: ['maestro', 'admin', 'mantenimiento'], reportar: ['maestro', 'admin', 'mantenimiento'],
+  importar: ['maestro', 'mantenimiento'], baja: ['maestro', 'admin', 'mantenimiento'], editarEquipo: ['maestro', 'admin', 'mantenimiento'], reportar: ['maestro', 'admin', 'mantenimiento'],
   gestionar: ['maestro', 'admin', 'mantenimiento'], comentar: ['maestro', 'admin', 'mantenimiento'], mantener: ['maestro', 'admin', 'mantenimiento'],
   costos: ['maestro', 'admin', 'gerencia', 'mantenimiento'], usuarios: ['maestro'], reportes: ['maestro', 'admin', 'gerencia', 'mantenimiento'],
   observaciones: ['maestro', 'admin', 'mantenimiento'], exportar: ['maestro', 'admin', 'mantenimiento']
