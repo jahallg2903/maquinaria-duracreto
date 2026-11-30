@@ -26,7 +26,7 @@ var NEGOCIOS = [
 // Roles: maestro = Administrador general (todo, único que maneja usuarios), admin = Jefe de planta, gerencia = consulta ejecutiva, mantenimiento = operación de reparaciones
 var ROLES = ['maestro', 'admin', 'gerencia', 'mantenimiento'];
 var PERM = {
-  importar: ['maestro', 'mantenimiento'], baja: ['maestro', 'admin'], editarEquipo: ['maestro', 'admin', 'mantenimiento'], reportar: ['maestro', 'admin', 'mantenimiento'],
+  importar: ['maestro', 'mantenimiento'], baja: ['maestro', 'admin', 'mantenimiento'], editarEquipo: ['maestro', 'admin', 'mantenimiento'], reportar: ['maestro', 'admin', 'mantenimiento'],
   gestionar: ['maestro', 'admin', 'mantenimiento'], comentar: ['maestro', 'admin', 'mantenimiento'], mantener: ['maestro', 'admin', 'mantenimiento'],
   costos: ['maestro', 'admin', 'gerencia', 'mantenimiento'], usuarios: ['maestro'], observaciones: ['maestro', 'admin', 'mantenimiento']
 };
