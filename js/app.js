@@ -435,9 +435,9 @@ function vPanel() {
   if (viejas.length) alertas.push(['inhabilitado', `${viejas.length} incidencia${viejas.length > 1 ? 's' : ''} con más de ${ALERTA_DIAS} días`, `La más antigua: ${viejas[0].codigo} · ${eqNom(S.idx.eq.get(viejas[0].equipo_id))}`, '#/seguimiento']);
   if (criticas.length) alertas.push(['inhabilitado', `${criticas.length} falla${criticas.length > 1 ? 's' : ''} crítica${criticas.length > 1 ? 's' : ''} sin resolver`, criticas.slice(0, 3).map(i => i.codigo).join(' · '), '#/seguimiento']);
   if (vencidos.length) alertas.push(['taller', `${vencidos.length} mantenimiento${vencidos.length > 1 ? 's' : ''} vencido${vencidos.length > 1 ? 's' : ''}`, 'Programados con fecha anterior a hoy', '#/mantenimiento']);
-  if (sinFecha) alertas.push(['sin_info', `${sinFecha} equipos parados sin fecha`, 'Registre desde cuándo están fuera de servicio', '#/inventario?estado=fuera']);
+  if (sinFecha) alertas.push(['sin_info', `${sinFecha} equipos parados sin fecha`, 'Registre desde cuándo están fuera de servicio', `#/inventario?negocio=${encodeURIComponent(f.negocio)}&estado=fuera`]);
   const nSinCosto = can('costos') ? atencion.filter(sinCosto).length : 0;
-  if (nSinCosto) alertas.push(['taller', `${nSinCosto} equipo${nSinCosto > 1 ? 's' : ''} parado${nSinCosto > 1 ? 's' : ''} sin costo de reparación`, can('editarEquipo') ? 'Toque para agregar cuánto costará repararlos' : 'Falta estimar cuánto costará repararlos', '#/inventario?estado=sincosto']);
+  if (nSinCosto) alertas.push(['taller', `${nSinCosto} equipo${nSinCosto > 1 ? 's' : ''} parado${nSinCosto > 1 ? 's' : ''} sin costo de reparación`, can('editarEquipo') ? 'Toque para agregar cuánto costará repararlos' : 'Falta estimar cuánto costará repararlos', `#/inventario?negocio=${encodeURIComponent(f.negocio)}&estado=sincosto`]);
   if (sinNeg && can('editarEquipo')) alertas.push(['sin_info', `${sinNeg} equipos sin negocio asignado`, 'Asígnelos desde la ficha de cada equipo', '#/inventario?negocio=__sin']);
 
   const mini = [
@@ -456,10 +456,10 @@ function vPanel() {
   <section class="card hero" aria-label="Resumen de la maquinaria">
     <div class="hero-ring">${anillo(disp)}<div class="hero-tot"><b class="tnum">${total}</b><span>equipos en total</span></div></div>
     <div class="hero-stats">
-      <a class="hs" href="#/inventario?estado=habilitado"><span class="l"><span class="dot habilitado"></span>Operativos</span><b class="tnum">${c.habilitado}</b><small>${pct(c.habilitado, total)} % del total</small></a>
-      <a class="hs" href="#/inventario?estado=inhabilitado"><span class="l"><span class="dot inhabilitado"></span>Inhabilitados</span><b class="tnum">${c.inhabilitado}</b><small>${pct(c.inhabilitado, total)} % del total</small></a>
-      <a class="hs" href="#/inventario?estado=taller"><span class="l"><span class="dot taller"></span>En taller</span><b class="tnum">${c.taller}</b><small>${pct(c.taller, total)} % del total</small></a>
-      ${c.sin_info ? `<a class="hs muted" href="#/inventario?estado=sin_info"><span class="l"><span class="dot sin_info"></span>Sin información</span><b class="tnum">${c.sin_info}</b><small>por completar</small></a>` : ''}
+      <a class="hs" href="#/inventario?negocio=${encodeURIComponent(f.negocio)}&estado=habilitado"><span class="l"><span class="dot habilitado"></span>Operativos</span><b class="tnum">${c.habilitado}</b><small>${pct(c.habilitado, total)} % del total</small></a>
+      <a class="hs" href="#/inventario?negocio=${encodeURIComponent(f.negocio)}&estado=inhabilitado"><span class="l"><span class="dot inhabilitado"></span>Inhabilitados</span><b class="tnum">${c.inhabilitado}</b><small>${pct(c.inhabilitado, total)} % del total</small></a>
+      <a class="hs" href="#/inventario?negocio=${encodeURIComponent(f.negocio)}&estado=taller"><span class="l"><span class="dot taller"></span>En taller</span><b class="tnum">${c.taller}</b><small>${pct(c.taller, total)} % del total</small></a>
+      ${c.sin_info ? `<a class="hs muted" href="#/inventario?negocio=${encodeURIComponent(f.negocio)}&estado=sin_info"><span class="l"><span class="dot sin_info"></span>Sin información</span><b class="tnum">${c.sin_info}</b><small>por completar</small></a>` : ''}
     </div>
     <div class="hero-mini">${mini.map(([l, v, s, h]) => `<${h ? `a href="${h}"` : 'div'} class="mi"><span>${l}</span><b class="tnum">${v}</b><small>${s}</small></${h ? 'a' : 'div'}>`).join('')}</div>
   </section>
@@ -481,7 +481,7 @@ function vPanel() {
   </div>
 
   <section class="card pad" aria-label="Equipos que requieren atención">
-    <div class="sec-h"><h2>Equipos parados más tiempo</h2><a class="link-sm" href="#/inventario?estado=fuera">Ver los ${atencion.length} →</a></div>
+    <div class="sec-h"><h2>Equipos parados más tiempo</h2><a class="link-sm" href="#/inventario?negocio=${encodeURIComponent(f.negocio)}&estado=fuera">Ver los ${atencion.length} →</a></div>
     ${atencion.length ? `<div class="att">${atencion.slice(0, 6).map(e => { const d = dias(e.fecha_inhabilitado); return `<a class="att-it" href="#/equipo/${e.id}">
       <div class="att-n"><b>${esc(eqNom(e))}</b><small>${esc(eqCod(e))} · ${esc(plantaNom(e.planta_id))}</small></div>
       <div class="att-c hm" title="${esc(e.causa_inactividad || '')}">${esc(e.causa_inactividad ? nombreBonito(e.causa_inactividad).slice(0, 70) : 'Sin causa registrada')}</div>
@@ -619,9 +619,11 @@ function vNegocio(idRaw) {
 // ================================================================ INVENTARIO
 function vInventario(_, params) {
   const f = S.filtros.inv || (S.filtros.inv = { q: '', negocio: '', planta: '', estado: '', tipo: '' });
-  if (params.estado !== undefined) { f.estado = params.estado; f.pag = 1; }
-  if (params.negocio !== undefined) { f.negocio = params.negocio; f.planta = params.planta || ''; f.pag = 1; }
-  if (params.estado !== undefined || params.negocio !== undefined) history.replaceState(null, '', '#/inventario');
+  // Al llegar desde un número del panel, la lista muestra exactamente ese número: se limpian los filtros anteriores
+  if (params.estado !== undefined || params.negocio !== undefined) {
+    Object.assign(f, { q: '', tipo: '', estado: params.estado || '', negocio: params.negocio || '', planta: params.planta || '', pag: 1 });
+    history.replaceState(null, '', '#/inventario');
+  }
   const tipos = [...new Set(S.D.equipos.filter(e => e.activo !== false).map(e => e.tipo).filter(Boolean))].sort();
 
   const html = `
