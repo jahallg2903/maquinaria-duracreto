@@ -362,7 +362,7 @@ function render() {
 // Controles reutilizables
 const opts = (lista, sel, vacio) => (vacio !== undefined ? `<option value="">${esc(vacio)}</option>` : '') + lista.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(sel ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('');
 const optNegocios = (sel, vacio = 'Todos los negocios') => opts([...S.D.negocios.map(n => [n.id, n.nombre]), ['__sin', 'Sin asignar']], sel, vacio);
-const optPlantas = (sel, vacio = 'Todas las plantas', negocio = '') => opts(S.D.plantas.filter(p => !negocio || negocio === '__sin' || p.negocio_id === negocio || S.D.equipos.some(e => e.planta_id === p.id && e.negocio_id === negocio)).map(p => [p.id, p.nombre]), sel, vacio);
+const optPlantas = (sel, vacio = 'Todas las plantas', negocio = '') => opts(S.D.plantas.filter(p => !negocio || negocio === '__sin' || p.negocio_id === negocio || S.D.equipos.some(e => e.activo !== false && e.planta_id === p.id && e.negocio_id === negocio)).map(p => [p.id, p.nombre]), sel, vacio);
 const filtraNeg = (e, n) => !n || (n === '__sin' ? !e.negocio_id : e.negocio_id === n);
 
 // ================================================================ PANEL EJECUTIVO
@@ -402,7 +402,7 @@ function inversionPendiente(eqs) {
 
 function vPanel() {
   const f = S.filtros.panel || (S.filtros.panel = { negocio: '' });
-  if (!S.D.equipos.length) {
+  if (!S.D.equipos.some(e => e.activo !== false)) {
     return { titulo: 'Panel ejecutivo', html: `
       <div class="ph"><div><p class="eyebrow-p">${fechaLarga()}</p><h1>${esc(saludo())}</h1></div></div>
       <div class="card empty"><b>Todavía no hay equipos cargados</b>${can('importar') ? 'Cargue el inventario desde la hoja de maquinaria.<div style="margin-top:14px"><a class="btn primary" href="#/importar">Cargar inventario</a></div>' : 'El taller (Mantenimiento) debe cargar el inventario.'}</div>` };
@@ -424,7 +424,7 @@ function vPanel() {
   const criticas = incAb.filter(i => i.prioridad === 'critica');
   const hoy = hoyISO(), mes = hoy.slice(0, 7);
   const vencidos = S.D.mantenimientos.filter(m => m.estado === 'programado' && m.fecha_programada && m.fecha_programada < hoy && filtraNeg(S.idx.eq.get(m.equipo_id) || {}, f.negocio));
-  const sinNeg = S.D.equipos.filter(e => !e.negocio_id).length;
+  const sinNeg = S.D.equipos.filter(e => e.activo !== false && !e.negocio_id).length;
   const sinFecha = atencion.filter(e => !e.fecha_inhabilitado).length;
   const gastoMes = S.D.incidencias.filter(i => i.fecha_resolucion && i.fecha_resolucion.slice(0, 7) === mes && i.costo_real != null && filtraNeg(S.idx.eq.get(i.equipo_id) || {}, f.negocio)).reduce((a, i) => a + Number(i.costo_real), 0)
     + S.D.mantenimientos.filter(m => m.estado === 'ejecutado' && m.fecha_ejecucion && m.fecha_ejecucion.slice(0, 7) === mes && m.costo != null && filtraNeg(S.idx.eq.get(m.equipo_id) || {}, f.negocio)).reduce((a, m) => a + Number(m.costo), 0);
@@ -622,7 +622,7 @@ function vInventario(_, params) {
   if (params.estado !== undefined) { f.estado = params.estado; f.pag = 1; }
   if (params.negocio !== undefined) { f.negocio = params.negocio; f.planta = params.planta || ''; f.pag = 1; }
   if (params.estado !== undefined || params.negocio !== undefined) history.replaceState(null, '', '#/inventario');
-  const tipos = [...new Set(S.D.equipos.map(e => e.tipo).filter(Boolean))].sort();
+  const tipos = [...new Set(S.D.equipos.filter(e => e.activo !== false).map(e => e.tipo).filter(Boolean))].sort();
 
   const html = `
   <div class="ph">
@@ -659,7 +659,7 @@ function vInventario(_, params) {
     const paginas = Math.max(1, Math.ceil(l.length / POR_PAG));
     if (f.pag > paginas) f.pag = paginas;
     const vis = l.slice((f.pag - 1) * POR_PAG, f.pag * POR_PAG);
-    $('#invCuenta', m).textContent = `${S.D.equipos.length} equipos registrados`;
+    $('#invCuenta', m).textContent = `${S.D.equipos.filter(e => e.activo !== false).length} equipos registrados`;
     $('#invSeg', m).innerHTML = [['', 'Todos'], ['habilitado', 'Operativos'], ['fuera', 'Parados'], ['inhabilitado', 'Inhabilitados'], ['taller', 'En taller'], ['sin_info', 'Sin información'], ...(can('costos') ? [['sincosto', 'Parados sin costo']] : [])]
       .map(([k, t]) => { const n = porEstado(b, k).length; return n || !k ? `<button role="tab" aria-selected="${f.estado === k}" data-e="${k}">${k && k !== 'fuera' ? `<span class="dot ${k}"></span>` : ''}${t}<span class="n">${n}</span></button>` : ''; }).join('');
     $$('#invSeg button', m).forEach(x => x.onclick = () => { f.estado = x.dataset.e; f.pag = 1; pintar(m); });
@@ -1460,7 +1460,7 @@ function vUsuarios() {
     </tbody></table></div><p class="cap" style="padding:12px 20px">Los permisos se aplican en el servidor, no solo en la pantalla.</p></section>
   <section class="card"><div class="card-h"><h2>Plantas y ubicaciones</h2><span class="cap">Asigne el negocio principal de cada ubicación</span></div>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Planta</th><th>Negocio principal</th><th class="r">Equipos</th></tr></thead><tbody>
-    ${S.D.plantas.map(p => `<tr><td><b style="font-weight:600">${esc(p.nombre)}</b></td><td><select class="ctl" data-pl="${p.id}" style="width:auto;min-height:36px;font-size:13px">${opts(S.D.negocios.map(n => [n.id, n.nombre]), p.negocio_id, 'Varios / sin asignar')}</select></td><td class="r tnum">${S.D.equipos.filter(e => e.planta_id === p.id).length}</td></tr>`).join('') || '<tr><td colspan="3"><div class="empty">Las plantas se crean al importar el Excel.</div></td></tr>'}
+    ${S.D.plantas.map(p => `<tr><td><b style="font-weight:600">${esc(p.nombre)}</b></td><td><select class="ctl" data-pl="${p.id}" style="width:auto;min-height:36px;font-size:13px">${opts(S.D.negocios.map(n => [n.id, n.nombre]), p.negocio_id, 'Varios / sin asignar')}</select></td><td class="r tnum">${S.D.equipos.filter(e => e.activo !== false && e.planta_id === p.id).length}</td></tr>`).join('') || '<tr><td colspan="3"><div class="empty">Las plantas se crean al importar el Excel.</div></td></tr>'}
     </tbody></table></div></section>`;
   return {
     titulo: 'Usuarios', html,
