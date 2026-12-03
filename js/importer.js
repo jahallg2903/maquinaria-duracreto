@@ -201,6 +201,7 @@ export function analizarLibro(hojas, opciones = {}) {
     }
   }
 
+  const HERRAMIENTAS = ['MAQ00097', 'MAQ00068', 'MAQ00069', 'MAQ00096'];
   const ref = c => `${c.hoja} · fila ${c.fila}`;
   for (const c of crudos) {
     if (!c.clave) { res.rechazados.push({ ref: ref(c), desc: c.desc, motivo: 'Sin código interno ni código SAP' }); continue; }
@@ -210,6 +211,8 @@ export function analizarLibro(hojas, opciones = {}) {
     const ubic = limpio(c.get('ubic'));
     const estatus = limpio(c.get('estatus'));
     if (opciones.excluirWym && /W\s?Y\s?M/i.test(`${ubic} ${estatus}`)) { res.excluidos.push({ ref: ref(c), desc: c.desc, clave: c.clave, motivo: 'Menciona WyM' }); continue; }
+    // Herramientas que no se llevan a la app (contenedores y soldadora, decisión del 03-12-2026)
+    if (HERRAMIENTAS.indexOf(String(c.sap || '').toUpperCase().trim()) >= 0) { res.excluidos.push({ ref: ref(c), desc: c.desc, clave: c.clave, motivo: 'Herramienta: no se lleva a la app' }); continue; }
 
     const verde = numero(c.get('verde')) || 0, rojo = numero(c.get('rojo')) || 0;
     let estado = 'sin_info';
